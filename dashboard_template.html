@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wearable Health Data Pipeline · Jnana Deepika Boppana</title>
+<style>
+/* VOICE clear and careful: a study coordinator's data-quality readout, not a fitness app
+   IDEA show what the raw export would have said, what was wrong with it, and the cleaned answer
+   PICTURE one comparison bar (naive vs phone-only vs reconciled) plus three monthly trend lines
+   COLOUR navy #0f1e36 header, off-white page, blue #2f6bd8 for cleaned data, grey for naive, coral #d0604a for the error
+   TYPE system sans (no web fonts, so the file works offline)
+   LAYOUT header, KPI row, reconciliation panel, 3 trend charts, coverage + method notes; one column on phones */
+:root{--navy:#0f1e36;--bg:#f8f8f6;--card:#fff;--ink:#18202e;--mute:#5b6576;--line:#e4e6ea;--blue:#2f6bd8;--grey:#a7b0bf;--coral:#d0604a;--teal:#139a8a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1,h2,h3{margin:0;line-height:1.2}
+.top{background:var(--navy);color:#fff;padding:36px max(5vw,18px) 40px}
+.top .eb{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#8fb3ff}
+.top h1{font-size:clamp(28px,4vw,42px);margin-top:8px}
+.top p{color:#c9d3e3;max-width:72ch;margin:12px 0 0}
+.wrap{max-width:1140px;margin:0 auto;padding:28px max(4vw,16px) 48px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.kpi b{display:block;font-size:clamp(24px,2.8vw,32px);font-weight:800;letter-spacing:-.02em}
+.kpi span{color:var(--mute);font-size:13.5px;display:block;margin-top:4px;line-height:1.4}
+.grid2{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+h2{font-size:19px}
+.sub{color:var(--mute);font-size:14px;margin-top:4px}
+.bars{margin-top:18px;display:grid;gap:14px}
+.bl{display:flex;justify-content:space-between;font-size:14px;margin-bottom:5px;gap:10px}
+.bl b{font-variant-numeric:tabular-nums}
+.track{height:14px;background:#edf0f4;border-radius:7px;overflow:hidden}
+.fill{height:100%;border-radius:7px}
+.insight{margin-top:18px;padding:14px 16px;background:#eef3fd;border-radius:10px;font-size:14.5px}
+.insight b{color:var(--blue)}
+ol{margin:12px 0 0;padding-left:20px}
+ol li{margin:8px 0;font-size:14.5px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+svg{display:block;width:100%;height:auto;margin-top:10px;overflow:visible}
+svg text{font-size:11px;fill:var(--mute)}
+.cov{display:grid;gap:12px;margin-top:16px}
+.filter{display:flex;flex-wrap:wrap;gap:6px;margin:22px 0 0}
+.filter button{min-height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#fff;font:600 13.5px system-ui,sans-serif;color:var(--ink);cursor:pointer}
+.filter button[aria-pressed=true]{background:var(--navy);color:#fff;border-color:var(--navy)}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.foot{color:var(--mute);font-size:13px;margin-top:28px}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.grid2,.grid3{grid-template-columns:1fr}}
+@media(max-width:460px){.kpis{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <p class="eb">Data pipeline · data quality · N-of-1 wearable study</p>
+  <h1>Wearable Health Data Pipeline</h1>
+  <p id="intro"></p>
+</header>
+<main class="wrap">
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>How many steps were really taken?</h2>
+      <p class="sub">Total steps over the study, three ways</p>
+      <div class="bars" id="bars"></div>
+      <div class="insight" id="insight"></div>
+    </section>
+    <section class="card">
+      <h2>What the pipeline does</h2>
+      <ol>
+        <li><b>Removes re-synced duplicates:</b> same type, source, start, end and value.</li>
+        <li><b>Fixes double counting:</b> for each hour, keeps the higher of band and phone, then adds the hours up. Same for active energy.</li>
+        <li><b>Weights heart rate by time:</b> the band samples far more during workouts, so readings are averaged into 5-minute blocks first. A plain average of readings would put the typical day at 88 bpm; time-weighted it is 69.</li>
+        <li><b>Measures sleep from sleep stages:</b> merges overlapping band intervals, credits the night to the wake-up date, and treats under 3 hours as partial. Phone "in bed" time is not sleep.</li>
+        <li><b>Flags weak data</b> (days under 8 h of heart-rate coverage, partial nights, months under 10 usable days) instead of silently using it.</li>
+        <li><b>Removes the owner's name</b> from the source field and assigns a study ID.</li>
+      </ol>
+    </section>
+  </div>
+
+  <div class="filter" role="group" aria-label="Filter trend charts by year" id="filter"></div>
+  <div class="grid3">
+    <section class="card"><h2>Daily steps</h2><p class="sub">Monthly average per day with data</p><div class="legend"><span><i style="background:var(--grey)"></i>Naive (both summed)</span><span><i style="background:var(--blue)"></i>Reconciled</span></div><div id="c1"></div></section>
+    <section class="card"><h2>Heart rate</h2><p class="sub">bpm, time-weighted; months with 10+ usable days</p><div class="legend"><span><i style="background:var(--blue)"></i>Daily median</span><span><i style="background:var(--teal)"></i>Resting proxy</span></div><div id="c2"></div></section>
+    <section class="card"><h2>Sleep</h2><p class="sub">Hours per night; months with 10+ full nights</p><div class="legend"><span><i style="background:var(--blue)"></i>Band sleep stages</span></div><div id="c3"></div></section>
+  </div>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Coverage</h2>
+      <p class="sub">Share of the <span id="ndays"></span>-day window with usable data</p>
+      <div class="cov" id="cov"></div>
+    </section>
+    <section class="card">
+      <h2>Limits</h2>
+      <ol>
+        <li>One person, so this shows methods, not population health findings.</li>
+        <li>Hourly max is an estimate: if band and phone split an hour's walking between them, it can slightly undercount.</li>
+        <li>The resting proxy is not a clinical resting heart rate; the export has only 34 true resting records.</li>
+        <li>Public Kaggle export; I did not collect or own this data.</li>
+      </ol>
+    </section>
+  </div>
+  <p class="foot">Source: public Apple Health export (Kaggle), Zepp band + iPhone. Pipeline, analysis and dashboard by Jnana Deepika Boppana.</p>
+</main>
+<script>
+const D = __DATA__;
+const f0 = n => Math.round(n).toLocaleString("en-US");
+const pct = x => (x * 100).toFixed(1) + "%";
+const st = D.steps, miss = 1 - D.phone_only_steps / st.reconciled, dbl = 1 - st.reconciled / st.naive;
+document.getElementById("intro").textContent = `A Python pipeline that turns ${f0(D.dq.rows_loaded)} raw Apple Health records (a wrist band and an iPhone, ${D.window[0]} to ${D.window[1]}) into a clean, documented daily dataset ready for analysis.`;
+document.getElementById("kpis").innerHTML = [
+  [f0(D.dq.rows_loaded), "raw records processed"],
+  [f0(D.dq.duplicates_removed), "re-synced duplicate records removed"],
+  [pct(dbl), "of summed steps were double-counted between band and phone"],
+  [pct(miss), "of real steps would be lost by trusting the phone alone"]
+].map(k => `<div class="card kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join("");
+const mx = st.naive;
+document.getElementById("bars").innerHTML = [
+  ["Naive: band + phone added together", st.naive, "var(--grey)"],
+  ["Phone only", D.phone_only_steps, "var(--coral)"],
+  ["Reconciled (hourly max)", st.reconciled, "var(--blue)"]
+].map(b => `<div><div class="bl"><span>${b[0]}</span><b>${f0(b[1])}</b></div><div class="track"><div class="fill" style="width:${b[1] / mx * 100}%;background:${b[2]}"></div></div></div>`).join("");
+document.getElementById("insight").innerHTML = `Adding both devices overstates activity by <b>${f0(st.naive - st.reconciled)} steps</b>. But the obvious fix, keeping only the phone, swings too far: it misses <b>${pct(miss)}</b> of steps from hours when the phone wasn't carried. Reconciling hour by hour avoids both errors.`;
+document.getElementById("ndays").textContent = D.days;
+document.getElementById("cov").innerHTML = [["Steps", D.step_days], ["Heart rate (8+ hours covered)", D.hr_days], ["Sleep (3h+ nights, band)", D.sleep_days]]
+  .map(c => `<div><div class="bl"><span>${c[0]}</span><b>${c[1]} days · ${Math.round(c[1] / D.days * 100)}%</b></div><div class="track"><div class="fill" style="width:${c[1] / D.days * 100}%;background:var(--blue)"></div></div></div>`).join("");
+
+function line(el, rows, series, yfmt, zero) {
+  const W = 340, H = 190, L = 40, R = 8, T = 8, B = 24;
+  const vals = rows.flatMap(r => series.map(s => r[s.k])).filter(v => v != null);
+  if (!vals.length) { document.getElementById(el).innerHTML = "<p class='sub'>No data for this period.</p>"; return; }
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.15 || 1; lo = Math.max(0, lo - pad); hi += pad; if (zero || lo < hi * 0.25) lo = 0;
+  const x = i => L + (rows.length < 2 ? (W - L - R) / 2 : i / (rows.length - 1) * (W - L - R));
+  const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let g = "";
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e4e6ea"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${yfmt(v)}</text>`; }
+  const step = Math.max(1, Math.ceil(rows.length / 5));
+  rows.forEach((r, i) => { if (i % step === 0) g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${r.m.slice(2).replace("-", "/")}</text>`; });
+  series.forEach(s => {
+    let d = "", on = false;
+    rows.forEach((r, i) => { const v = r[s.k]; if (v == null) { on = false; return; } d += (on ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1); on = true; });
+    g += `<path d="${d}" fill="none" stroke="${s.c}" stroke-width="2.2" stroke-linejoin="round"/>`;
+    rows.forEach((r, i) => { const v = r[s.k]; if (v != null) g += `<circle cx="${x(i)}" cy="${y(v)}" r="2.6" fill="${s.c}"><title>${r.m}: ${s.n} ${yfmt(v)}</title></circle>`; });
+  });
+  document.getElementById(el).innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${series.map(s => s.n).join(" and ")} by month">${g}</svg>`;
+}
+function draw(year) {
+  const rows = D.monthly.filter(r => (year === "All" || r.m.startsWith(year)));
+  const k = v => v >= 1000 ? (v / 1000).toFixed(1) + "k" : Math.round(v);
+  line("c1", rows, [{k: "steps_naive_allsources", c: "#a7b0bf", n: "naive"}, {k: "steps", c: "#2f6bd8", n: "reconciled"}], k);
+  line("c2", rows, [{k: "hr_median", c: "#2f6bd8", n: "median"}, {k: "hr_resting_proxy_p5", c: "#139a8a", n: "resting proxy"}], v => Math.round(v));
+  line("c3", rows, [{k: "sleep_h", c: "#2f6bd8", n: "sleep"}], v => v.toFixed(1) + "h", true);
+}
+const years = ["All", ...new Set(D.monthly.filter(r => r.steps != null || r.hr_median != null).map(r => r.m.slice(0, 4)))];
+const fl = document.getElementById("filter");
+fl.innerHTML = years.map(y => `<button type="button" aria-pressed="${y === "All"}">${y}</button>`).join("");
+fl.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; fl.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(b.textContent); });
+draw("All");
+</script>
+</body>
+</html>

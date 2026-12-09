@@ -1,0 +1,33 @@
+================================================================
+DATA-QUALITY REPORT  ·  Wearable Health Data Pipeline
+================================================================
+Rows loaded:                      1,072,129
+Duplicate records removed:        2,501
+  (same type, source, start, end and value; only 17 were
+   identical in every column - the rest were re-synced copies)
+Records after cleaning:           1,069,628
+
+DOUBLE COUNTING BETWEEN BAND AND PHONE (hourly-max method)
+  Steps   naive (both summed):    8,352,315
+          reconciled:             5,424,000
+          double count removed:   35.1%
+          phone-only total:       4,509,019  (would miss 16.9% of reconciled steps)
+  Active energy naive:            412,910 kcal
+          reconciled:             329,063 kcal
+          double count removed:   20.3%
+  Days with both sources logging steps: 650
+
+COVERAGE
+  Observation window:             1018 days (2022-09-28 -> 2025-07-11)
+  Days with step data:            877 (86%)
+  Days with usable heart rate:    545 (54%)
+    (days with under 8 h of heart-rate coverage blanked: 169)
+  Nights with 3h+ band sleep:     360 (35%)
+    (shorter sleep records kept separately as partial: 57)
+  Nights over 12 h (flagged):     2
+
+NOTES
+  RestingHeartRate has only 34 records, so a resting proxy is used:
+  the 5th percentile of each day's 5-minute heart-rate blocks.
+  All records are in one time zone (+05:30), so no time-zone shifting was needed.
+  Sleep uses the band's sleep stages only; the phone's 'In bed' records are not sleep.
